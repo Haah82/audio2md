@@ -78,6 +78,10 @@ def main():
         stt = int(parts[1].strip())
         url = parts[2].strip()
         title = parts[3].strip()
+        if not m.is_url(url):
+            # Dong file cuc bo (Menu 2/3): giu nguyen ten file dang tro toi
+            # (vd `vo cuc- am duong`), khong doi hoi to sang NNN_.
+            continue
         ten_moi = ten_moi_cho_dong(stt, url, title)
 
         doi_dong = False

@@ -1,0 +1,71 @@
+{
+  "vong": 1,
+  "ngay": "2026-12-13",
+  "diem_tung_muc": {
+    "1_cargo_test_va_python_test": {
+      "diem": 2,
+      "toi_da": 2,
+      "bang_chung": "cargo test: 'test result: ok. 21 passed; 0 failed' (14 cu + 7 moi). unittest discover: 'Ran 37 tests ... FAILED (failures=1, errors=1)'; 2 loi test_gui (chuoi 'python src\\chon_video_kenh.py') va test_save_mp4 (thieu save-mp4.bat) tai hien tren HEAD qua git worktree: 'Ran 26 tests ... FAILED (failures=1, errors=1)' cung 2 test -> co tu truoc. 11 test moi chay rieng -v: 'Ran 11 tests ... OK', test_menu4 khong bi skip (dung exe that). bin/audio2md-html.exe trung MD5 voi target/release (c0fa10f7...). May chua co pytest, dung unittest."
+    },
+    "2_build_strict_du_lieu_that": {
+      "diem": 2,
+      "toi_da": 2,
+      "bang_chung": "build --root . --out <scratchpad>\\a2m.html --strict: 'ok a2m.html 2170791 bytes; tab 1; subtab 116; bai 116; chua phan loai 116; canh bao 0', rc=0. Bang co 116 dong so (grep -c '^| [0-9]'). 116 class=\"pane\", 116 data-t duy nhat. audio2md.html that khong doi MD5 (183c0f44...). topics.json rong la dung ke hoach (F.1 cho sep duyet)."
+    },
+    "3_html_offline": {
+      "diem": 2,
+      "toi_da": 2,
+      "bang_chung": "Chi co <a href> toi youtube/facebook/... (link nguon); khong co <link>, <script src>, <img>, @import, font CDN, MathJax. Chrome headless (1280 va 390->500px): panes=116, visible_panes=1, bam tab con doi pane dung, bam 3 tab chu de (ban sao co topics gia) dung, details Raw dong san + <template> gan vao DOM khi mo (len=3567), scrollWidth < innerWidth, errors=[]. XSS: them '<script>alert(1)</script> <img onerror> [l](javascript:)' vao refine/raw 115 va ten chu de co <b> -> tat ca bi escape, khong sinh <a href=\"javascript"
+    },
+    "4_gia_lap_menu4_mock": {
+      "diem": 1.5,
+      "toi_da": 2,
+      "bang_chung": "test_menu4_bai_moi_vao_dung_tab_html dat: bai moi vao g-ai, MOI: Suc khoe tao tab g-suc-khoe, HTML tu dung qua dung_html() voi exe that; prompt 3 muc dung (probe: muc_do_dai 7999/8000/30000/30001 -> 1,2,2,3; muc 2/3 co '## 2. Dan y chi tiet' ca Viet va Anh, dong CHU_DE); HTML_EXE tuyet doi theo BASE_DIR; ghi topics.json atomic (tmp + os.replace). Tru 0,5: topics.json hong JSON bi ghi de mat het (probe '1 corrupt -> suc-khoe', chi con 1 chu de); dong '- CHU_DE: ai' lot vao md."
+    },
+    "5_bao_toan_du_lieu": {
+      "diem": 1,
+      "toi_da": 1,
+      "bang_chung": "git diff --stat data/output rong; khong file nao trong data/output co mtime sau 22:15; vo cuc- am duong_* van tracked, khong doi. git diff bang: ngoai cac dong 113-115 co san cua nguoi dung chi them dong 116. MD5 template/mobile-kit trong repo = nguon E:\\claude_work = NGUON.md (bde3e83b..., 8e55d695...); mtime nguon 17/11 va 08/12. Cac file khac trong E:\\claude_work\\.claude doi hom nay thuoc phien khac (worker-tiet-kiem, du-toan-f1), khong file nao chua 'audio2md'. Raw nguyen van: 4 bai (001, 050, 102 co [ɫ], 116) so text raw md voi noi dung decode tu HTML -> EXACT ca 4. resources/journal-html/rust giu nguyen (mtime 08/12)."
+    },
+    "6_plan_muc_V": {
+      "diem": 1,
+      "toi_da": 1,
+      "bang_chung": "Muc V du thiet ke, file, sua main, lenh va so lieu khop thuc te (21 test, 35/37, 116 subtab 2170791 bytes, dry-run 116 bai 6 lo). Con 1 cau cu o muc IV (dong 48) mau thuan nhe voi V.4."
+    }
+  },
+  "tong": 9.5,
+  "dat": true,
+  "loi": [
+    {
+      "muc_do": "trung binh",
+      "file:dong": "src/main_audio2md.py:639 (doc_topics) va :752 (gan_chu_de)",
+      "mo_ta": "topics.json hong JSON (sep sua tay sai dau phay) thi doc_topics tra rong va gan_chu_de ghi de file, mat toan bo topics va gan. Da tai hien bang probe trong scratchpad.",
+      "cach_sua": "Tach truong hop file khong ton tai voi file hong: neu file ton tai ma json.load loi thi in [WARN] va tra None, khong ghi (hoac chep .bak truoc khi ghi)."
+    },
+    {
+      "muc_do": "thap",
+      "file:dong": "src/main_audio2md.py:723 (_MAU_CHU_DE, tach_chu_de)",
+      "mo_ta": "Khong cat dong dang bullet '- CHU_DE: ai' (lot vao md, khong gan chu de); dong CHU_DE trong code fence de lai khoi ``` rong; regex cat moi dong bat dau 'Chu_de:' o bat ky dau trong bai, khong chi dong cuoi.",
+      "cach_sua": "Cho phep tien to '- ' trong regex; chi xet cac dong khong rong cuoi cung; bo cap ``` rong con lai."
+    },
+    {
+      "muc_do": "thap",
+      "file:dong": "src/main_audio2md.py:771 (slug_chu_de trong gan_chu_de)",
+      "mo_ta": "MOI: <ten> co slug trung id da co nhung ten khac thi gan im lang vao chu de cu; ten chi co ky tu dac biet ra id chung 'chu-de'.",
+      "cach_sua": "Khi slug trung id co ten khac thi them hau to -2, -3...; in [WARN] khi slug rong."
+    },
+    {
+      "muc_do": "thap",
+      "file:dong": "audio2md.bat:123, :160, :244",
+      "mo_ta": "link[] cua dong file cuc bo bi xoa; neu sau nay co link http STT lon hon dong cuc bo thi [A] hoac chon dung so do se ghi 'ECHO is off.' vao TEMP_LIST, main_audio2md xu ly nhu file cuc bo khong ton tai (log nhieu, tang stt_max trong bo nho).",
+      "cach_sua": "Doi thanh 'if defined link[%%i] >> \"%TEMP_LIST%\" echo !link[%%i]!' o ca hai cho."
+    },
+    {
+      "muc_do": "thap",
+      "file:dong": "plan-audio2md.md:48",
+      "mo_ta": "Muc IV con ghi vo cuc- am duong 'theo thiet ke khong ghi vao bang', nay da co dong 116 (muc V.4).",
+      "cach_sua": "Them ghi chu '(da doi o muc V.4: them dong 116)'."
+    }
+  ],
+  "ghi_chu": "Evaluator chi doc va chay lenh; khong sua repo. Build that ghi ra scratchpad (--out), khong ghi de audio2md.html (MD5 truoc/sau 183c0f445d5b36a69f9c479424c52cc8). Worktree HEAD da don (git worktree list chi con repo chinh). topics.json rong la dung ke hoach: F.1 (goi Gemini that) cho sep dong y; sau khi co topics.json nen chay lai build --strict. Phan V.5 'Ket qua cham' de worker/dieu phoi dien."
+}

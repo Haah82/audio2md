@@ -5,6 +5,8 @@ import unicodedata
 import urllib.parse
 import re
 import glob
+import json
+import subprocess
 import yt_dlp
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -12,6 +14,9 @@ INPUT_DIR = os.path.join(BASE_DIR, 'data', 'input')
 OUTPUT_DIR = os.path.join(BASE_DIR, 'data', 'output')
 MP4_DIR = os.path.join(BASE_DIR, 'data', 'mp4')
 MP3_DIR = os.path.join(BASE_DIR, 'data', 'mp3')
+# audio2md.html: chu de (tab) va cach gan bai -> chu de; dung bang bin/audio2md-html.exe
+TOPICS_FILE = os.path.join(BASE_DIR, 'data', 'html', 'topics.json')
+HTML_EXE = os.path.join(BASE_DIR, 'bin', 'audio2md-html.exe')
 
 # Đọc .env nội bộ để hỗ trợ cả dạng chuẩn KEY=VALUE và cấu hình save-mp4: Yes.
 def load_project_env():
@@ -204,8 +209,35 @@ def doc_stt_hien_co(md_file):
                     stt_max = max(stt_max, stt)
                     url_o_cot2 = parts[2].strip()
                     if url_o_cot2:
-                        theo_url[canonical_url(url_o_cot2)] = stt
+                        theo_url[khoa_item(url_o_cot2)] = stt
     return stt_max, theo_url
+
+def khoa_item(value):
+    """Khoa so khop mot dong bang: link -> canonical_url; file cuc bo (mp3/mp4,
+    khong phai URL) -> ten file goc (os.path.basename), khong phan biet hoa thuong
+    vi Windows cung vay."""
+    value = (value or '').strip()
+    if is_url(value):
+        return canonical_url(value)
+    return os.path.basename(value.replace('\\', '/')).lower()
+
+_MAU_WIKILINK = re.compile(r'\[\[(.*)\]\]')
+
+def ten_file_trong_bang(md_file, khoa):
+    """Ten file (khong hau to _raw/_refine) ma dong co khoa nay dang tro toi, neu
+    co. Dung cho file cuc bo da co dong trong bang (vd `vo cuc- am duong`, giu
+    nguyen ten cu khong co NNN) de khong tao them file moi khi chay lai."""
+    if not os.path.exists(md_file):
+        return None
+    with open(md_file, 'r', encoding='utf-8') as f:
+        for line in f:
+            parts = line.rstrip('\n').split('|')
+            if len(parts) >= 9 and parts[1].strip().isdigit() and khoa_item(parts[2]) == khoa:
+                for col, hau_to in ((5, '_raw'), (6, '_refine')):
+                    m = _MAU_WIKILINK.search(parts[col])
+                    if m and m.group(1).strip().endswith(hau_to):
+                        return m.group(1).strip()[:-len(hau_to)]
+    return None
 
 def local_media_title(file_path):
     """Get the default output title from a local media filename, never from a URL."""
@@ -272,10 +304,10 @@ def update_md_table(item_url, title, raw_file_name, refine_file_name, stt_moi=No
             lines = f.readlines()
             
         matches = []
-        target_key = canonical_url(item_url)
+        target_key = khoa_item(item_url)
         for i, line in enumerate(lines):
             parts = line.rstrip('\n').split('|')
-            if len(parts) >= 9 and parts[1].strip().isdigit() and canonical_url(parts[2]) == target_key:
+            if len(parts) >= 9 and parts[1].strip().isdigit() and khoa_item(parts[2]) == target_key:
                 matches.append((i, parts))
 
         if not matches:
@@ -585,14 +617,71 @@ Trả về duy nhất nội dung thô, ở dạng Markdown thuần."""
 
     return pool.chay(boc_bang, f"Boc bang '{title}'")
 
-def refine_content(pool, raw_text, original_title, file_title, reference_str, item_overwrite=False):
-    refine_md_path = os.path.join(OUTPUT_DIR, f"{file_title}_refine.md")
-    
-    if not item_overwrite and os.path.exists(refine_md_path):
-        print(f"[SKIP] Da ton tai ban Refine: {refine_md_path}")
-        return True
-        
-    prompt = f"""Bạn là biên tập viên chuyên nghiệp. Dựa vào bản Transcript dưới đây, hãy tinh luyện và chắt lọc nội dung cốt lõi. 
+# ---------------------------------------------------------------- Refine theo do dai + chu de
+NGUONG_DAI = 8000      # tu day: them "Dan y chi tiet"
+NGUONG_RAT_DAI = 30000 # tren nguong nay: dan y theo tung phan/chuong, nhieu y hon
+
+def muc_do_dai(raw_text):
+    """1: duoi 8.000 ky tu (giu prompt cu); 2: 8.000 - 30.000; 3: tren 30.000."""
+    n = len(raw_text or '')
+    if n < NGUONG_DAI:
+        return 1
+    if n <= NGUONG_RAT_DAI:
+        return 2
+    return 3
+
+def doc_topics(path=None, strict=False):
+    """Doc data/html/topics.json; thieu/hong -> bo rong {"topics": [], "gan": {}}.
+    strict=True: file CO TON TAI ma doc/parse loi thi raise ValueError (de ham
+    ghi khong ghi de mat chu de khi sep sua tay lam hong JSON)."""
+    path = path or TOPICS_FILE
+    try:
+        with open(path, 'r', encoding='utf-8') as f:
+            data = json.load(f)
+    except FileNotFoundError:
+        data = {}
+    except (OSError, ValueError) as e:
+        if strict:
+            raise ValueError(f"{path} khong doc duoc: {e}") from e
+        data = {}
+    if not isinstance(data, dict):
+        data = {}
+    data.setdefault('topics', [])
+    data.setdefault('gan', {})
+    return data
+
+def danh_sach_chu_de_prompt(path=None):
+    topics = sorted(doc_topics(path)['topics'], key=lambda t: t.get('order', 0))
+    if not topics:
+        return "(Chưa có chủ đề nào: hãy dùng dạng MOI: <Tên chủ đề mới>.)"
+    return "\n".join(f"- {t.get('id')}: {t.get('ten', '')}" for t in topics)
+
+def tao_prompt_refine(raw_text, danh_sach_chu_de=''):
+    """Prompt Refine song ngu 4 phan; them chi dan theo do dai transcript (chi
+    ap dung cho bai moi) va yeu cau dong cuoi CHU_DE de xep bai vao tab."""
+    muc = muc_do_dai(raw_text)
+    if muc == 1:
+        vi_dan_y = en_dan_y = ''
+        vi_bai_hoc = "(Dùng bullet points để liệt kê các kiến thức, giá trị hoặc bài học hay nhất)"
+        vi_trich = "(Trích nguyên văn 1-3 câu nói truyền cảm hứng hoặc đắt giá nhất từ nội dung)"
+        so_bh, so_td = 2, 3
+    elif muc == 2:
+        vi_dan_y = ("## 2. Dàn ý chi tiết\n"
+                    "(Chia theo từng phần lớn của nội dung; mỗi phần có tiêu đề `###` và 3-5 ý bullet)\n\n")
+        en_dan_y = "## 2. Detailed Outline\n(Translate the detailed outline into English, same `###` parts and bullets)\n\n"
+        vi_bai_hoc = "(Dùng bullet points, 6-10 bài học, kiến thức hoặc giá trị hay nhất)"
+        vi_trich = "(Trích nguyên văn 1-3 câu nói truyền cảm hứng hoặc đắt giá nhất từ nội dung)"
+        so_bh, so_td = 3, 4
+    else:
+        vi_dan_y = ("## 2. Dàn ý chi tiết\n"
+                    "(Dàn ý theo từng phần hoặc chương của nội dung; mỗi phần có tiêu đề `###` và 4-8 ý bullet, "
+                    "giữ các ví dụ, số liệu cụ thể được nêu trong transcript)\n\n")
+        en_dan_y = "## 2. Detailed Outline\n(Translate the detailed outline into English, same `###` parts, bullets, examples and figures)\n\n"
+        vi_bai_hoc = "(Dùng bullet points, 10-15 bài học, kiến thức hoặc giá trị hay nhất)"
+        vi_trich = "(Trích nguyên văn 3-5 câu nói truyền cảm hứng hoặc đắt giá nhất từ nội dung)"
+        so_bh, so_td = 3, 4
+
+    return f"""Bạn là biên tập viên chuyên nghiệp. Dựa vào bản Transcript dưới đây, hãy tinh luyện và chắt lọc nội dung cốt lõi. 
 BẮT BUỘC trả về nội dung gồm 2 phần: PHẦN 1 (Tiếng Việt) và PHẦN 2 (Tiếng Anh). Trình bày theo đúng định dạng Markdown sau (không thay đổi cấu trúc):
 
 # [Viết một Tiêu đề Tiếng Việt thật hấp dẫn]
@@ -600,11 +689,11 @@ BẮT BUỘC trả về nội dung gồm 2 phần: PHẦN 1 (Tiếng Việt) và
 ## 1. Tóm tắt 3 câu
 (Viết đúng 3 câu tóm tắt toàn bộ bối cảnh và ý chính)
 
-## 2. Bài học cốt lõi
-(Dùng bullet points để liệt kê các kiến thức, giá trị hoặc bài học hay nhất)
+{vi_dan_y}## {so_bh}. Bài học cốt lõi
+{vi_bai_hoc}
 
-## 3. Trích dẫn hay nhất
-(Trích nguyên văn 1-3 câu nói truyền cảm hứng hoặc đắt giá nhất từ nội dung)
+## {so_td}. Trích dẫn hay nhất
+{vi_trich}
 
 ***
 
@@ -613,10 +702,10 @@ BẮT BUỘC trả về nội dung gồm 2 phần: PHẦN 1 (Tiếng Việt) và
 ## 1. 3-Sentence Summary
 (Translate the 3-sentence summary into English)
 
-## 2. Core Lessons
+{en_dan_y}## {so_bh}. Core Lessons
 (Translate the core lessons into English)
 
-## 3. Best Quotes
+## {so_td}. Best Quotes
 (Translate the best quotes into English)
 
 LƯU Ý QUAN TRỌNG: 
@@ -624,25 +713,161 @@ LƯU Ý QUAN TRỌNG:
 - Tuyệt đối KHÔNG tự ý sáng tạo hay ảo tưởng thêm thông tin ngoài transcript.
 - Không dùng gạch ngang dài (—, –, ―); chỉ dùng dấu gạch ngang ngắn '-'.
 - Không dùng emoji, biểu tượng AI hoặc ký hiệu trang trí.
+- Phần Tiếng Anh theo đúng cấu trúc phần Tiếng Việt (cùng số mục, cùng các tiêu đề con).
+
+PHÂN LOẠI CHỦ ĐỀ: sau phần Tiếng Anh, thêm đúng MỘT dòng cuối cùng theo mẫu
+CHU_DE: <id>
+trong đó <id> chọn trong danh sách chủ đề có sẵn dưới đây. Chỉ khi không chủ đề nào khớp mới viết
+CHU_DE: MOI: <Tên chủ đề mới, tiếng Việt, ngắn gọn>
+Danh sách chủ đề có sẵn (id: tên):
+{danh_sach_chu_de}
 
 Nội dung Transcript:
 {raw_text}
 """
+
+_MAU_CHU_DE = re.compile(r'^[\s>*_`\-+]*CHU_DE\s*[*_`]*\s*:\s*(.+?)[\s*_`]*$', re.IGNORECASE)
+_MAU_FENCE = re.compile(r'^\s*(```|~~~)[\w-]*\s*$')
+
+def tach_chu_de(text):
+    """Cat dong `CHU_DE: ...` o CUOI ban Refine; tra (text_sach, chu_de|None).
+    Chi xet khoi dong cuoi (bo qua dong trong, '***', khoi ``` bao quanh) de
+    khong cat nham dong 'CHU_DE:' xuat hien trong than bai. Chap nhan tien to
+    '- ', '* ', '> ', in dam/nghieng."""
+    if not text:
+        return text, None
+    lines = text.split('\n')
+    chu_de = None
+    i = len(lines)
+    fence_cuoi = False
+    while i > 0:
+        line = lines[i - 1]
+        if not line.strip():
+            i -= 1
+            continue
+        if _MAU_FENCE.match(line):
+            fence_cuoi = not fence_cuoi
+            i -= 1
+            continue
+        m = _MAU_CHU_DE.match(line)
+        if m and chu_de is None:
+            chu_de = m.group(1).strip().strip('`*_ ').strip() or None
+            i -= 1
+            continue
+        break
+    if chu_de is None:
+        return text.rstrip(), None
+    # Neu da bo qua mot fence dong ma fence mo nam ngay tren (khoi ``` chi chua
+    # CHU_DE) thi fence_cuoi = False sau 2 lan dao; con le thi tra lai fence do.
+    giu = lines[:i]
+    if fence_cuoi:
+        giu.append('```')
+    return '\n'.join(giu).rstrip(), chu_de
+
+def slug_chu_de(ten):
+    s = re.sub(r'[^a-z0-9]+', '-', bo_dau(ten).lower()).strip('-')
+    return s or 'chu-de'
+
+def ghi_json_atomic(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + '.tmp'
+    with open(tmp, 'w', encoding='utf-8', newline='\n') as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+        f.write('\n')
+    os.replace(tmp, path)
+
+def gan_chu_de(stt, chu_de, path=None):
+    """Ghi gan STT -> chu de vao topics.json. `MOI: Ten` tao chu de moi (id =
+    slug bo dau; trung slug/ten voi chu de co san thi dung lai). id la, khong
+    khop ten nao -> [WARN], khong gan (bai nam o tab Chua phan loai).
+    Tra ve id da gan hoac None."""
+    path = path or TOPICS_FILE
+    if stt is None or not chu_de:
+        return None
+    try:
+        data = doc_topics(path, strict=True)
+    except ValueError as e:
+        print(f"[WARN] {e}; KHONG ghi topics.json (tranh mat chu de). Sua file roi chon [5] de dung lai.")
+        return None
+    topics = data['topics']
+    theo_id = {t.get('id'): t for t in topics}
+    theo_ten = {str(t.get('ten', '')).strip().lower(): t.get('id') for t in topics}
+    gia_tri = chu_de.strip()
+    m = re.match(r'^MOI\s*:\s*(.+)$', gia_tri, re.IGNORECASE)
+    if m:
+        ten = m.group(1).strip().strip('<>"\'').strip()
+        if ten.lower() in theo_ten:
+            tid = theo_ten[ten.lower()]
+        else:
+            goc = slug_chu_de(ten)
+            tid, k = goc, 2
+            # Slug trung id da co nhung khac ten -> them hau to, khong gop nham.
+            while tid in theo_id:
+                tid = f"{goc}-{k}"
+                k += 1
+            if tid not in theo_id:
+                order = max([t.get('order', 0) for t in topics] or [0]) + 1
+                topics.append({'id': tid, 'ten': ten, 'order': order})
+                print(f"[+] Tao chu de moi cho audio2md.html: {tid} ({ten})")
+    elif gia_tri in theo_id:
+        tid = gia_tri
+    elif gia_tri.lower() in theo_ten:
+        tid = theo_ten[gia_tri.lower()]
+    else:
+        print(f"[WARN] CHU_DE '{gia_tri}' khong co trong topics.json; bai {stt:03d} de o tab Chua phan loai.")
+        return None
+    data['gan'][f"{int(stt):03d}"] = tid
+    ghi_json_atomic(path, data)
+    return tid
+
+def dung_html(root=None, exe=None):
+    """Dung lai audio2md.html bang bin/audio2md-html.exe. Thieu exe hoac loi chi
+    in [WARN]: khong lam hong pipeline md. Tra True khi dung xong khong canh bao."""
+    root = root or BASE_DIR
+    exe = exe or HTML_EXE
+    if not os.path.exists(exe):
+        print(f"[WARN] Khong thay {exe}; bo qua dung audio2md.html.")
+        return False
+    try:
+        kq = subprocess.run([exe, 'build', '--root', root], capture_output=True,
+                            text=True, encoding='utf-8', errors='replace', timeout=300)
+    except Exception as e:
+        print(f"[WARN] Khong chay duoc audio2md-html: {e}")
+        return False
+    if kq.stdout.strip():
+        print(f"[HTML] {kq.stdout.strip()}")
+    if kq.returncode != 0:
+        loi = '\n'.join(kq.stderr.strip().splitlines()[-10:])
+        print(f"[WARN] audio2md-html tra ma {kq.returncode}:\n{loi}")
+        return False
+    return True
+
+def refine_content(pool, raw_text, original_title, file_title, reference_str, item_overwrite=False):
+    """Tra (co_refine, chu_de). chu_de lay tu dong CHU_DE cuoi ban Refine (da cat
+    khoi file md); None khi bo qua (da co Refine) hoac Gemini khong ghi."""
+    refine_md_path = os.path.join(OUTPUT_DIR, f"{file_title}_refine.md")
+    
+    if not item_overwrite and os.path.exists(refine_md_path):
+        print(f"[SKIP] Da ton tai ban Refine: {refine_md_path}")
+        return True, None
+        
+    prompt = tao_prompt_refine(raw_text, danh_sach_chu_de_prompt())
     
     def tinh_luyen(client, model):
         response = client.models.generate_content(model=model, contents=prompt)
         return normalize_generated_text(response.text) if response.text else None
 
     refined_text = pool.chay(tinh_luyen, f"Refine '{file_title}'")
+    refined_text, chu_de = tach_chu_de(refined_text)
     if refined_text:
         final_output = f"{refined_text}\n\n***\n**Reference:** {reference_str}"
         with open(refine_md_path, 'w', encoding='utf-8') as f:
             f.write(final_output)
         print(f"[SUCCESS] Da luu ban Refine song ngu: {file_title}_refine.md")
-        return True
+        return True, chu_de
 
     print(f"[WARN] Khong tao duoc ban Refine cho '{file_title}'.")
-    return False
+    return False, None
 
 def main():
     if len(sys.argv) < 2:
@@ -669,6 +894,7 @@ def main():
     stt_max, stt_theo_url = doc_stt_hien_co(md_file)
 
     for item in items:
+        stt_gan = None
         raw_text = None
         target_audio = None
         file_title = "Unknown"
@@ -737,9 +963,20 @@ def main():
         else:
             target_audio = item
             original_title = local_media_title(item)
-            file_title = original_title
             is_temp = False
             reference_str = os.path.basename(item) 
+            # File cuc bo cung duoc gan STT/NNN nhu link, khoa = ten file goc.
+            # Dong da co trong bang thi giu STT va ten file dang tro toi (vd
+            # `vo cuc- am duong` khong co tien to NNN) de khong sinh file moi.
+            target_key = khoa_item(reference_str)
+            if target_key in stt_theo_url:
+                stt_gan = stt_theo_url[target_key]
+            else:
+                stt_max += 1
+                stt_gan = stt_max
+                stt_theo_url[target_key] = stt_gan
+            file_title = (ten_file_trong_bang(md_file, target_key)
+                          or f"{stt_gan:03d}_{original_title}")
             
             raw_md_path = os.path.join(OUTPUT_DIR, f"{file_title}_raw.md")
             refine_md_path = os.path.join(OUTPUT_DIR, f"{file_title}_refine.md")
@@ -783,17 +1020,22 @@ def main():
                 ghi_loi_md(item, "Khong tao duoc noi dung")
             continue
 
-        co_refine = refine_content(pool, raw_text, original_title, file_title,
-                                   reference_str, item_overwrite)
+        co_refine, chu_de = refine_content(pool, raw_text, original_title, file_title,
+                                           reference_str, item_overwrite)
 
         # Chi ghi vao bang khi da thuc su co file. Ghi o day (thay vi truoc khi
         # tai) de wikilink khop dung ten file cuoi cung do download_media tra ve.
-        if is_url(item):
-            update_md_table(item, original_title, f"{file_title}_raw",
-                            f"{file_title}_refine" if co_refine else None,
-                            stt_moi=stt_gan)
+        # File cuc bo: cot Link ghi ten file goc (reference_str).
+        update_md_table(item if is_url(item) else reference_str, original_title,
+                        f"{file_title}_raw",
+                        f"{file_title}_refine" if co_refine else None,
+                        stt_moi=stt_gan)
+        if chu_de:
+            gan_chu_de(stt_gan, chu_de)
 
     pool.tong_ket()
+    # audio2md.html tu cap nhat (bai moi vao dung tab chu de); loi chi [WARN].
+    dung_html()
 
 if __name__ == "__main__":
     main()

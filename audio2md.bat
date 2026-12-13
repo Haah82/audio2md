@@ -13,6 +13,10 @@ set "VENV=C:\Addins\.venv"
 set "PY=%VENV%\Scripts\python.exe"
 if not exist "%PY%" set "PY=python"
 
+REM audio2md.html: tab = chu de, subtab = bai; dung tu md + data\html\topics.json
+set "HTML_EXE=bin\audio2md-html.exe"
+set "HTML_OUT=audio2md.html"
+
 REM Kiem tra va tao thu muc, file can thiet
 set "INPUT_DIR=data\input"
 set "LINK_FILE=%INPUT_DIR%\build-audio2md.md"
@@ -35,16 +39,20 @@ echo [1] Cai dat thu vien vao C:\Addins\.venv ^& FFmpeg
 echo [2] Convert file Video (mp4, avi, mov, mkv...)
 echo [3] Convert file Audio (mp3, wav, m4a, aac...)
 echo [4] Convert tu Link (Youtube/Facebook/LinkedIn...)
+echo [5] Dung lai audio2md.html (sau khi sua tay topics.json)
+echo [6] Mo audio2md.html
 echo [0] Thoat
 echo ===================================================
 set "choice="
-set /p choice="Chon tac vu (0-4): "
+set /p choice="Chon tac vu (0-6): "
 
 if /i "!choice!"=="0" exit
 if /i "!choice!"=="1" goto SETUP
 if /i "!choice!"=="2" goto VIDEO_FILES
 if /i "!choice!"=="3" goto AUDIO_FILES
 if /i "!choice!"=="4" goto MENU_LINK
+if /i "!choice!"=="5" goto BUILD_HTML
+if /i "!choice!"=="6" goto OPEN_HTML
 goto MENU
 
 :SETUP
@@ -110,7 +118,10 @@ for /F "usebackq skip=2 tokens=1,2,3,4 delims=|" %%A in ("%LINK_FILE%") do (
         set "link[!raw_stt!]=!raw_link: =!"
         
         set /a check_stt=!raw_stt! 2>nul
-        if "!check_stt!"=="!raw_stt!" (
+        REM Dong file cuc bo (mp3/mp4, cot Link khong phai http) khong dua vao menu link.
+        set "lk=!raw_link: =!"
+        if /i not "!lk:~0,4!"=="http" set "link[!raw_stt!]="
+        if "!check_stt!"=="!raw_stt!" if /i "!lk:~0,4!"=="http" (
             if !raw_stt! GTR !count! set "count=!raw_stt!"
             echo  [!raw_stt!] !pipe!!raw_link!!pipe! %%C !pipe! %%D
         )
@@ -145,7 +156,7 @@ for /l %%i in (1,1,!count!) do set "CF_SEL[%%i]="
 for %%N in (!lchoice!) do call :CF_MARK "%%N"
 
 for /l %%i in (1,1,!count!) do (
-    if defined CF_SEL[%%i] (
+    if defined CF_SEL[%%i] if defined link[%%i] (
         >> "%TEMP_LIST%" echo !link[%%i]!
         set "has_link=1"
     )
@@ -230,7 +241,7 @@ if !count! EQU 0 (
 )
 > "%TEMP_LIST%" echo.
 for /L %%i in (1, 1, !count!) do (
-     >> "%TEMP_LIST%" echo !link[%%i]!
+     if defined link[%%i] >> "%TEMP_LIST%" echo !link[%%i]!
 )
 set "FORCE_OVERWRITE=0"
 goto RUN_PYTHON
@@ -244,6 +255,40 @@ echo ===================================================
 echo.
 echo [OK] DA XU LY XONG TOAN BO!
 pause
+goto MENU
+
+REM ============================================================
+REM  [5] DUNG LAI audio2md.html - goi thang exe (khong can Python)
+REM ============================================================
+:BUILD_HTML
+cls
+echo ===================================================
+echo   DUNG LAI audio2md.html TU data\output + topics.json
+echo ===================================================
+if not exist "%HTML_EXE%" (
+    echo [X] Khong thay %HTML_EXE%. Build: cd tools\audio2md-html ^&^& cargo build --release
+    pause
+    goto MENU
+)
+"%HTML_EXE%" build --root "%CD%"
+if errorlevel 1 (
+    echo [^!] audio2md-html bao canh bao hoac loi - xem dong "canh bao:" phia tren.
+) else (
+    echo [OK] Da dung lai %HTML_OUT%.
+)
+pause
+goto MENU
+
+REM ============================================================
+REM  [6] MO audio2md.html bang trinh duyet mac dinh
+REM ============================================================
+:OPEN_HTML
+if not exist "%HTML_OUT%" (
+    echo [X] Chua co %HTML_OUT%. Chon [5] de dung truoc.
+    pause
+    goto MENU
+)
+start "" "%HTML_OUT%"
 goto MENU
 
 REM ============================================================

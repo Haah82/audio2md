@@ -82,3 +82,8 @@ $RECYCLE.BIN/
 
 # obsidian
 .obsidian/
+
+# Rust build cua audio2md-html (exe da chep vao bin/)
+tools/audio2md-html/target/
+audio2md.html.tmp
+_backup/

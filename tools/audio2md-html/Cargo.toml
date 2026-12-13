@@ -1,0 +1,17 @@
+[package]
+name = "audio2md-html"
+description = "Dung audio2md.html (tab = chu de, subtab = bai) tu data/input/build-audio2md.md + data/output/*.md + data/html/topics.json; ban tach tu journal-html (resources/journal-html/rust, giu lam tham chieu)"
+version = "0.1.0"
+edition = "2021"
+
+# Chay tu goc repo audio2md: bin/audio2md-html.exe build --root . [--out audio2md.html] [--strict]
+# Mau trang: resources/journal-html/assets/template.html; kit di dong: resources/journal-html/assets/mobile-kit.html
+[dependencies]
+regex = "1"
+serde = "1"
+serde_json = { version = "1", features = ["preserve_order"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1

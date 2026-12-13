@@ -45,5 +45,62 @@ Tham khảo logic của `C:\Addins\rename-management.md` (C5: tên không dấu,
 5. **File mồ côi đã xử lý xong 12/10/2026** (TS. Hà đã duyệt):
    - 3 nội dung chưa từng có dòng trong bảng (đọc dòng `> **Reference:**` đầu mỗi file Raw để lấy lại URL): `12 chữ giúp nhìn thấu kẻ giả nhân giả nghĩa bên cạnh bạn` (STT 110), `Sự Kiện Ngày 11.9` (STT 111), `NÂNG CẤP_ GIỌNG NÓI - GIAO TIẾP - THUYẾT TRÌNH - NGÔN TỪ` (STT 112) — đã thêm dòng mới vào bảng rồi chạy `rename_output_files.py` để ra tên `NNN_Ten` chuẩn.
    - 3 nội dung là bản trùng của dòng đã có sẵn (cùng URL, đối chiếu `> **Reference:**`): `66M views · 781K reactions` trùng STT 86, `How to study English as a busy person _ The English Podcast` trùng STT 15, `The Powerful Speech...-cce91ef8` trùng STT 28 (chỉ có Raw) — đã `git rm` cả 5 file sau khi TS. Hà duyệt xóa.
-   - `vo cuc- am duong` (nguồn file cục bộ `.mp4`, không phải link — theo thiết kế không ghi vào bảng, xem `main()`): giữ nguyên, tên đã sẵn 16 ký tự không dấu, không cần đổi.
+   - `vo cuc- am duong` (nguồn file cục bộ `.mp4`, không phải link — thời điểm 12/10/2026 file cục bộ chưa ghi vào bảng; **từ 13/12/2026 đã thêm thành dòng STT 116, xem mục V**): giữ nguyên tên, 16 ký tự không dấu, không cần đổi.
    - Kiểm tra cuối: 0 link gãy, 0 tên file sai quy ước (dấu/quá 40 ký tự) trong các file có dòng trong bảng, 0 lệch STT, chỉ còn `vo cuc- am duong` là "mồ côi" đúng thiết kế (file cục bộ).
+
+## V. audio2md.html (13/12/2026)
+
+### V.1. Thiết kế
+Một trang `audio2md.html` duy nhất ở gốc repo, chạy offline hoàn toàn (không CDN, không font mạng): **tab = chủ đề, tab con = bài viết**. Nguồn vẫn là file md; HTML luôn được dựng lại từ `data/input/build-audio2md.md` + `data/output/*.md` + `data/html/topics.json`, không sửa tay.
+
+| Thành phần | Cách làm |
+|---|---|
+| Tab | Mỗi chủ đề trong `topics.json` (xếp theo `order`) có ít nhất một bài là một tab, nhãn kèm số bài. Bài chưa gán, hoặc gán vào id không có trong `topics`, rơi vào tab cuối **Chưa phân loại** |
+| Tab con | Nhãn `NNN · tiêu đề ngắn` (tối đa 38 ký tự, tiêu đề đủ ở `title`), xếp STT giảm dần (bài mới lên đầu). Id pane là `b{NNN}` nên link `audio2md.html#b115` mở đúng bài |
+| Nội dung bài | Dòng meta (STT, link gốc hoặc "Tệp cục bộ", thời gian, chủ đề) → bản Refine (dòng `# ...` đầu thành lede, phần còn lại qua `fn md`) → `<details>` **Bản Raw (nguyên tác)** thu gọn |
+| Raw | Chỉ escape HTML, giữ nguyên văn (đoạn theo dòng trống, xuống dòng → `<br>`). Nằm trong `<template>` và chỉ gắn vào DOM khi mở `<details>` để trang nhẹ (116 bài, 2,17 MB) |
+| Bài thiếu Refine / Raw | Thiếu Refine: nhãn "Chưa có Refine", Raw mở sẵn. Thiếu Raw (STT 90): nhãn "Chưa có Raw" kèm chú thích trong bảng |
+| An toàn | Mọi chuỗi từ md/bảng đều escape; link inline không nhận `"`/khoảng trắng trong URL; dòng `@@` trong md bài không chạy directive (chặn `@@include`); `href` escape cả dấu nháy |
+| Ghi file | Ghi `audio2md.html.tmp` rồi rename (atomic), lỗi giữa chừng không làm hỏng trang cũ |
+| `--strict` | Có cảnh báo thì không ghi: wikilink gãy, STT trong `topics.json` không có trong bảng, gán vào chủ đề lạ, STT trùng, dòng không có cả Raw lẫn Refine |
+
+### V.2. File
+| File | Vai trò |
+|---|---|
+| `resources/journal-html/assets/template.html`, `mobile-kit.html`, `NGUON.md` | Chép nguyên văn từ `E:\claude_work\.claude\skills\...` (chỉ đọc nguồn, ghi MD5 trong `NGUON.md`). Link Google Fonts trong template bị bỏ khi dựng |
+| `tools/audio2md-html/` (crate Rust) | Tách từ `resources/journal-html/rust` (bản đó giữ nguyên làm tham chiếu). `src/main.rs`: lõi cũ (lệnh journal chuyển sang `audio2md-html journal ...`, template đọc từ `resources/journal-html/assets/`); `src/audio2md.rs`: lệnh `build`/`check` mới. 21 test (14 cũ + 7 mới: parser bảng, wikilink có `[ɫ]`, thứ tự tab/tab con, Chưa phân loại, bài thiếu Refine, escape `<script>`, cảnh báo strict, ghi atomic) |
+| `bin/audio2md-html.exe` | Bản release đã build, commit kèm repo để máy chỉ có Python vẫn dựng được |
+| `data/html/topics.json` | `{"topics":[{"id","ten","order"}], "gan":{"NNN":"id"}}`. Hiện **rỗng** (`{"topics":[],"gan":{}}`): mọi bài ở tab Chưa phân loại, chờ sếp duyệt bản phân loại |
+| `src/phan_loai_chu_de.py` | Phân loại một lần bài cũ: tiêu đề + mục "Tóm tắt 3 câu" của Refine (thiếu thì đoạn đầu Raw), lô ~20 bài (116 bài = 6 lô), qua `GeminiPool`; lô sau nhận danh sách chủ đề của lô trước. Ghi `data/html/topics.draft.json` + thống kê số bài mỗi chủ đề rồi **dừng**. `--dry-run` in số lô, prompt lô 1, không gọi API |
+| `src/main_audio2md.py` | Xem V.3 |
+| `audio2md.bat` | Thêm `[5] Dung lai audio2md.html` (gọi thẳng exe), `[6] Mo audio2md.html`; menu link bỏ qua dòng file cục bộ (cột Link không phải `http`) |
+| `tests/test_audio2md.py` | 11 test mới, Gemini mock (`FakePool`): tách `CHU_DE`, gán chủ đề có sẵn (theo id, theo tên), `MOI:` tạo chủ đề, id lạ không ghi, prompt 3 mức độ dài, `dung_html` thiếu exe, file cục bộ vào bảng với STT/NNN, giả lập Menu 4 + exe thật (bài mới vào đúng tab, `MOI:` tạo tab mới), `phan_loai_chu_de` (tóm tắt, gộp lô, `--dry-run` không gọi API) |
+
+### V.3. Sửa `src/main_audio2md.py`
+- **Prompt Refine theo độ dài** (`tao_prompt_refine`, chỉ cho bài mới; bài cũ giữ nguyên): dưới 8.000 ký tự giữ nguyên prompt cũ; 8.000-30.000 thêm `## 2. Dàn ý chi tiết` (mỗi phần `###`, 3-5 ý), Bài học 6-10 bullet; trên 30.000 dàn ý theo phần/chương 4-8 ý kèm ví dụ, số liệu, Bài học 10-15, Trích dẫn 3-5 câu. Vẫn song ngữ, phần Anh cùng cấu trúc phần Việt.
+- **Chủ đề ngay trong lời gọi Refine** (không thêm lần gọi): prompt kèm danh sách chủ đề từ `topics.json`, yêu cầu dòng cuối `CHU_DE: <id>` hoặc `CHU_DE: MOI: <Tên>`. `tach_chu_de()` cắt dòng này trước khi ghi md (md sạch như cũ); `gan_chu_de(stt, chu_de)` ghi `gan` vào `topics.json` (ghi atomic), `MOI:` tạo chủ đề mới (id = slug qua `bo_dau()`, `order` = lớn nhất + 1; trùng tên chủ đề có sẵn thì dùng lại), id lạ chỉ `[WARN]` và để bài ở Chưa phân loại. `refine_content` nay trả `(co_refine, chu_de)`.
+- **File cục bộ** (Menu 2/3): gán STT/NNN như link, khóa là tên file gốc (`khoa_item()`: link → `canonical_url`, file → `basename`, không phân biệt hoa thường); `update_md_table` ghi tên file gốc vào cột Link. Dòng đã có thì giữ STT và tên file đang trỏ tới (`ten_file_trong_bang()`), nên `vo cuc- am duong` không bị tạo lại thành `NNN_...`.
+- **Cuối `main()`**: `dung_html()` chạy `bin/audio2md-html.exe build --root <repo>`; thiếu exe hoặc lỗi chỉ in `[WARN]`, không ảnh hưởng md.
+
+### V.4. Dữ liệu cũ, lệnh, kiểm tra
+- Thêm dòng **STT 116** cho file cục bộ `vo cuc- am duong.mp4` vào bảng (thời gian lấy từ ngày tạo file trong git: 27/09/26 00:51:50). **Không đổi tên file md**: wikilink trỏ đúng tên hiện có `[[vo cuc- am duong_raw]]`, `[[vo cuc- am duong_refine]]` (không có tiền tố NNN). `src/rename_output_files.py` đã được bổ sung điều kiện bỏ qua dòng không phải URL, nên chạy lại cũng không đổi tên hai file này.
+- Các dòng cũ của bảng và các file `data/output/*.md` cũ không bị sửa (`git diff data/output` rỗng).
+
+| Lệnh | Kết quả 13/12/2026 |
+|---|---|
+| `cd tools\audio2md-html && cargo test` | `test result: ok. 21 passed; 0 failed` |
+| `C:\Addins\.venv\Scripts\python.exe -m unittest discover -s tests` (máy chưa có pytest) | Sau khi sửa lỗi vòng chấm 1: 40 test, 38 đạt; 2 lỗi có sẵn từ trước, không liên quan: `test_gui` tìm chuỗi `python src\chon_video_kenh.py` (bat đã đổi sang `"%PY%"`), `test_save_mp4` đọc `save-mp4.bat` không có trong repo |
+| `python src\phan_loai_chu_de.py --dry-run` | 116 bài, 6 lô, không gọi API |
+| `bin\audio2md-html.exe build --root E:\GIT\audio2md --strict` | `ok audio2md.html 2170791 bytes; tab 1; subtab 116; bai 116; chua phan loai 116; canh bao 0` |
+| Chrome headless, chặn mạng, khung 390 px | 116 pane, bấm tab con đổi pane đúng, Raw gắn vào khi mở `<details>`, 0 lỗi console |
+
+### V.5. Trạng thái
+- **Chờ sếp**: chạy thật `python src\phan_loai_chu_de.py` (lần gọi Gemini duy nhất, 6 lô), duyệt và sửa `data/html/topics.draft.json`, đổi tên thành `data/html/topics.json`, rồi `audio2md.bat` → `[5]` (hoặc `bin\audio2md-html.exe build --root . --strict`).
+- Sau đó mỗi lần chạy Menu 2/3/4, bài mới tự vào đúng tab (hoặc tạo tab mới qua `MOI:`), HTML tự dựng lại cuối `main_audio2md.py`, không cần agent.
+- **Kết quả chấm vòng 1 (evaluator Opus, tách riêng, 13/12/2026): 9,5/10 — ĐẠT** (ngưỡng ≥ 9; chi tiết `data/review/cham-audio2md-html.json`). Test 2/2, build --strict 2/2, HTML offline + escape 2/2, giả lập Menu 4 1,5/2, bảo toàn dữ liệu 1/1, mục V 1/1.
+- Các lỗi evaluator nêu, **đã sửa sau vòng 1** (có test mới, 40 test / 38 đạt, 2 lỗi có sẵn từ trước):
+  1. (Trung bình) `topics.json` hỏng JSON thì `gan_chu_de` ghi đè mất chủ đề → `doc_topics(strict=True)`: file có mà đọc lỗi thì `[WARN]`, không ghi.
+  2. (Thấp) `tach_chu_de` chỉ cắt khối dòng cuối, nhận dạng `- CHU_DE:`, bỏ khối ``` chỉ chứa CHU_DE, không cắt nhầm dòng giữa bài.
+  3. (Thấp) `MOI:` trùng slug nhưng khác tên → id thêm hậu tố `-2`, `-3`, không gộp nhầm.
+  4. (Thấp) `audio2md.bat`: chọn `[A]`/số STT của dòng file cục bộ không còn ghi dòng rỗng ("ECHO is off.") vào danh sách (`if defined link[%%i]`).
+  5. (Thấp) Mục IV.5 đã cập nhật cho khớp V.4; `rename_output_files.py` bỏ qua dòng không phải URL.
